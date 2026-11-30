@@ -135,7 +135,7 @@ Matches PyTorch reference
 捕获静态图。浮点 CIM 计算存在数值误差，比较容差应按模型要求选择。
 更多约束见 [接口契约](python-api.md#接口契约)，部分层编译见 [按模块名选择 CIM 执行](python-api.md#按模块名选择-cim-执行)。
 
-`runtime="simulator"` 在 CPU 上模拟 CIM 计算，不需要板卡。实际连接板卡时改为
+`runtime="simulator"` 在 CPU 上模拟 CIM 计算，不需要板卡。首次上板先按[实板接线与设备识别](board-setup.md)准备硬件。连接好后改为
 `runtime="usb"`，并按 [USB 与 PLL 配置](python-api.md#usb-与-pll-配置)传入 `UsbConfig`。
 未显式指定 `runtime` 时默认为 `usb`。
 
@@ -153,7 +153,7 @@ JAX 应用安装同一 wheel 的 `jax` extra（`uv add "./wheels/<cim22-wheel>.w
 仓库的示例脚本不随 wheel 安装，请选用项目 wheel 对应提交的脚本。在应用目录运行，并将下面的路径替换为实际路径：
 
 ```sh
-uv run python /path/to/mlir-cim22/python/examples/torch_compile.py
-uv run python /path/to/mlir-cim22/python/examples/tensorflow_compile.py
-uv run python /path/to/mlir-cim22/python/examples/jax_compile.py --runtime simulator
+uv run python "<仓库目录>/python/examples/torch_compile.py"
+uv run python "<仓库目录>/python/examples/tensorflow_compile.py"
+uv run python "<仓库目录>/python/examples/jax_compile.py" --runtime simulator
 ```

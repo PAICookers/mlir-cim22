@@ -14,7 +14,7 @@ JAX 和 TensorFlow 运行相同的 INT8 Dense/ReLU 模型；PyTorch 运行 FP32 
 
 框架示例页面在开始编译前选择 `软件仿真` 或 `CIM 板卡`，
 默认是软件仿真。USB 模式复用 Python API 的 `UsbConfig` 参数，页面会
-校验 VID、PID、端点、设备选择和时序；它需要已连接且有访问权限的 CIM 板卡。
+校验 VID、PID、端点、设备选择和时序；首次使用时按[实板接线与设备识别](board-setup.md#接线和设备识别)核对板卡和访问权限。
 
 ## 启动
 
@@ -46,7 +46,7 @@ model-package/
 启动服务，使用实际模型包和仓库路径：
 
 ```sh
-uv run cim22-web --model-dir /path/to/model-package --examples-dir /path/to/mlir-cim22/python/examples
+uv run cim22-web --model-dir "<模型包目录>" --examples-dir "<仓库目录>/python/examples"
 ```
 
 wheel 不包含框架示例脚本；`--examples-dir` 应指向项目 wheel 对应提交的 `python/examples/`。
@@ -71,8 +71,8 @@ wheel 不包含框架示例脚本；`--examples-dir` 应指向项目 wheel 对�
 也可从服务命令行列出候选层或预选默认层：
 
 ```sh
-uv run cim22-web --model-dir /path/to/model-package --list-cim-layers
-uv run cim22-web --model-dir /path/to/model-package --cim-layers classifier.head.5
+uv run cim22-web --model-dir "<模型包目录>" --list-cim-layers
+uv run cim22-web --model-dir "<模型包目录>" --cim-layers classifier.head.5
 ```
 
 `--cim-layers` 接受一个或多个不同的完整模块名，作为新任务的默认选择。

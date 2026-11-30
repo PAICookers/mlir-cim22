@@ -255,7 +255,7 @@ config = UsbConfig(
 )
 ```
 
-按实际情况设置 VID/PID、端点和接口。运行时通过配置的串口同步设钟。
+按[实板接线与设备识别](board-setup.md#接线和设备识别)查到的值设置 VID/PID、端点、接口和 PLL 串口。运行时通过配置的串口同步设钟。
 
 USB 时延参数按平台分别配置：Linux 使用 `linux_async_in_timeout_ms`、
 `linux_sync_out_timeout_ms` 和 `linux_event_poll_timeout_ms`；Windows 使用
