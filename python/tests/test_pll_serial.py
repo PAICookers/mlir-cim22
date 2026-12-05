@@ -10,7 +10,7 @@ from unittest.mock import Mock
 import pytest
 import serial
 
-from cim22._pll_serial import ClockControl, PLLSerial
+from cim22._pll_serial import ClockControl, PLLSerial, _pll_observer
 
 COMMANDS = tuple(bytes.fromhex(word) for word in ("2828A4", "2C28A4", "3028A4"))
 
@@ -89,10 +89,17 @@ def test_first_echo_then_unchecked_changes_and_same_word_reuse(
 
 
 def test_identical_phase_words_send_once(port: FakeSerial) -> None:
-    controller = PLLSerial("pll", (COMMANDS[0],) * 3)
+    states: list[str] = []
+    token = _pll_observer.set(states.append)
+    try:
+        controller = PLLSerial("pll", (COMMANDS[0],) * 3)
+    finally:
+        _pll_observer.reset(token)
+    assert states == []
     for phase in (0, 1, 2, 0, 1, 2):
         assert call(controller, phase) == (0, 1, b"")
     assert port.writes == [COMMANDS[0]]
+    assert states == ["configuring", "configured"]
 
 
 def test_serial_settings(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -130,9 +137,15 @@ def test_bad_or_missing_first_echo_closes_without_caching(
     monkeypatch.setattr(
         "cim22._pll_serial.time.monotonic", lambda: next(ticks, 0.3)
     )
-    controller = PLLSerial("pll", COMMANDS)
+    states: list[str] = []
+    token = _pll_observer.set(states.append)
+    try:
+        controller = PLLSerial("pll", COMMANDS)
+    finally:
+        _pll_observer.reset(token)
     status, verified, error = call(controller, 0)
     assert status == 1 and verified == 0 and b"timed out" in error
+    assert states == ["configuring", "failed"]
     assert controller._current is None
     assert port.closes == 1
     assert b"reconfigure" in call(controller, 0)[2]

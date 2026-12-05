@@ -84,6 +84,11 @@ class TaskManager:
         state = read_json(self.current / "state.json")
         if state["status"] in ACTIVE:
             state.update(status="interrupted", error=message)
+        if (state.get("board_clock") or {}).get("status") in {
+            "configured",
+            "configuring",
+        }:
+            state["board_clock"] = {"status": "unknown"}
         state.update(compiled=False, eta_seconds=None)
         save_json(self.current / "state.json", state)
 
@@ -136,6 +141,15 @@ class TaskManager:
     ) -> Document:
         with self.lock:
             self._ensure_idle()
+            if (frequency := usb_config.get("clock_frequency_mhz")) is not None:
+                try:
+                    # Parse integer text without truncating a JSON float.
+                    usb_config = {
+                        **usb_config,
+                        "clock_frequency_mhz": int(str(frequency)),
+                    }
+                except ValueError as error:
+                    raise ValueError("目标频率必须为正整数") from error
             selected_layers = (
                 self.default_cim_layers
                 if cim_layers is USE_DEFAULT_CIM_LAYERS
@@ -238,6 +252,7 @@ class TaskManager:
                 return self.snapshot()
             if self.process is None:
                 state.update(status="starting", compiled=False, error=None)
+                state.pop("board_clock", None)
                 save_json(self.current / "state.json", state)
                 parent, child = self.context.Pipe()
                 self.cancel_event = self.context.Event()

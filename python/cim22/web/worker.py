@@ -11,6 +11,8 @@ from multiprocessing.synchronize import Event
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from cim22._pll_serial import _pll_observer, _PLLStatus
+
 if TYPE_CHECKING:
     from .engine import DvsEngine
 
@@ -59,7 +61,21 @@ def worker_main(
         from .engine import DvsEngine
 
         engine = DvsEngine(config, directory)
-        seconds = engine.compile(lambda phase: update(status=phase))
+        clock_setting = engine.usb_config.clock_setting
+        if engine.usb_config.pll_port is None:
+            update(board_clock={"status": "unknown"})
+
+        def observe_clock(status: _PLLStatus) -> None:
+            clock: Document = {"status": status}
+            if status == "configured" and clock_setting is not None:
+                clock["frequency_mhz"] = clock_setting.actual_frequency_mhz
+            update(board_clock=clock)
+
+        token = _pll_observer.set(observe_clock)
+        try:
+            seconds = engine.compile(lambda phase: update(status=phase))
+        finally:
+            _pll_observer.reset(token)
         attempts = state.get("compile_attempts", []) + [seconds]
         update(
             status="running"

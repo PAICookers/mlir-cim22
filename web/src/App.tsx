@@ -68,6 +68,9 @@ type CimLayer = {
 type DvsTask = {
   runtime: "usb";
   usb_config: UsbConfig;
+  board_clock?:
+    | { status: "configuring" | "failed" | "unknown" }
+    | { status: "configured"; frequency_mhz: number };
   id: string;
   status: string;
   weights: string;
@@ -88,6 +91,12 @@ type DvsTask = {
   classes: string[];
   rows: Row[];
   totals: { original: Summary; cim: Summary };
+};
+const boardClockLabels = {
+  configuring: "正在配置 CIM 板卡时钟…",
+  failed: "CIM 板卡时钟配置失败",
+  unknown: "CIM 板卡当前频率未知",
+  unconfigured: "CIM 板卡时钟未配置",
 };
 type ExampleCase = {
   name?: string;
@@ -128,6 +137,8 @@ type UsbConfig = {
   bulk_out_endpoint: number;
   bus_number: number;
   device_address: number;
+  pll_port?: string;
+  clock_frequency_mhz?: number;
   timing: {
     startup_delay_ms: number;
     cache_write_delay_ms: number;
@@ -723,12 +734,14 @@ function UsbFields({
   usb,
   setUsb,
   disabled,
+  configureClock = false,
 }: {
   usb: UsbConfig;
   setUsb: (update: (current: UsbConfig) => UsbConfig) => void;
   disabled: boolean;
+  configureClock?: boolean;
 }) {
-  const updateUsb = <K extends keyof UsbConfig>(key: K, value: number) =>
+  const updateUsb = <K extends keyof UsbConfig>(key: K, value: UsbConfig[K]) =>
     setUsb((current) => ({ ...current, [key]: value }));
   const updateTiming = (key: keyof UsbConfig["timing"], value: number) =>
     setUsb((current) => ({
@@ -768,8 +781,44 @@ function UsbFields({
           </label>
         ))}
       </div>
+      {configureClock && (
+        <div className="mt-3 grid gap-3 sm:grid-cols-3">
+          <label className="text-xs text-muted-foreground">
+            PLL 串口
+            <Input
+              className="mt-1 bg-white"
+              placeholder="例如 /dev/ttyUSB0 或 COM5"
+              value={usb.pll_port ?? ""}
+              onChange={(event) =>
+                updateUsb("pll_port", event.target.value || undefined)
+              }
+              disabled={disabled}
+            />
+          </label>
+          <label className="text-xs text-muted-foreground">
+            目标频率（MHz）
+            <Input
+              className="mt-1 bg-white"
+              type="number"
+              min="1"
+              step="1"
+              placeholder="默认 128"
+              value={usb.clock_frequency_mhz ?? ""}
+              onChange={(event) =>
+                updateUsb(
+                  "clock_frequency_mhz",
+                  event.target.value ? event.target.valueAsNumber : undefined,
+                )
+              }
+              disabled={disabled || !usb.pll_port?.trim()}
+            />
+          </label>
+        </div>
+      )}
       <p className="mt-3 text-[13px] leading-5 text-blue-800">
-        请预先配置板卡时钟，并按已验证的板卡配置设置以下等待时间。
+        {configureClock
+          ? "留空串口时使用外部预先设置的时钟。请按已验证的板卡配置设置等待时间。"
+          : "请预先配置板卡时钟，并按已验证的板卡配置设置以下等待时间。"}
       </p>
       <p className="mb-2 mt-4 text-xs font-medium text-blue-900">
         时序（毫秒）
@@ -1179,6 +1228,12 @@ function DvsPage({
   const currentPage = Math.min(page, pages - 1);
   const progress = task ? (task.completed / task.total) * 100 : 0;
   const status = task ? (names[task.status] ?? task.status) : "等待导入";
+  const clock =
+    !connected && task ? { status: "unknown" as const } : task?.board_clock;
+  const clockLabel =
+    clock?.status === "configured"
+      ? `CIM 板卡时钟 ${clock.frequency_mhz} MHz`
+      : boardClockLabels[clock?.status ?? "unconfigured"];
   const className = (index: number) => `类别 ${task?.classes[index] ?? index}`;
   return (
     <main className="mx-auto max-w-[1400px] px-6 py-9 lg:px-10">
@@ -1236,7 +1291,13 @@ function DvsPage({
                   void operate("/api/import", {
                     weights,
                     dataset,
-                    usb_config: usb,
+                    usb_config: {
+                      ...usb,
+                      pll_port: usb.pll_port?.trim() || undefined,
+                      clock_frequency_mhz: usb.pll_port?.trim()
+                        ? usb.clock_frequency_mhz
+                        : undefined,
+                    },
                     cim_layers: hybridMode ? selectedCimLayers : null,
                   });
                 }}
@@ -1318,7 +1379,12 @@ function DvsPage({
                     </div>
                   )}
                 </div>
-                <UsbFields usb={usb} setUsb={setUsb} disabled={disabled} />
+                <UsbFields
+                  usb={usb}
+                  setUsb={setUsb}
+                  disabled={disabled}
+                  configureClock
+                />
                 <Button
                   type="submit"
                   disabled={
@@ -1445,6 +1511,12 @@ function DvsPage({
               </span>
             </div>
             <Progress value={progress} aria-label="测试进度" />
+            <p
+              role="status"
+              className="mt-3 flex items-center gap-1.5 text-xs text-muted-foreground"
+            >
+              {clockLabel}
+            </p>
             <div className="mt-3 flex items-center gap-1.5 text-xs text-muted-foreground">
               <Clock3 size={13} />
               {task?.status === "running"
