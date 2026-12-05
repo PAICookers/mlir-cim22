@@ -1,5 +1,6 @@
 """File recovery, worker exclusivity, and HTTP contracts without compilation."""
 
+import ctypes
 import io
 import multiprocessing as mp
 import time
@@ -22,6 +23,8 @@ from fastapi.testclient import TestClient
 from cim22.web.app import create_app
 from cim22.web.manager import TaskManager
 from cim22.web.storage import (
+    ACTIVE,
+    Document,
     Result,
     make_config,
     read_json,
@@ -406,12 +409,35 @@ def _worker_with_stub_model(
     first_action: str,
 ) -> None:
     """Exercise the real worker lifecycle without model/compiler dependencies."""
+    from serial import serial_for_url
+
+    from cim22._pll_serial import PLLSerial
 
     class StubEngine:
-        def __init__(self, config: object, directory: Path) -> None:
-            pass
+        def __init__(self, config: Document, directory: Path) -> None:
+            self.usb_config = parse_usb_config(config["usb_config"])
 
         def compile(self, phase: Callable[[str], None]) -> float:
+            if self.usb_config.pll_port is not None:
+                word = bytes.fromhex(self.usb_config.clock_setting.serial_hex)
+                controller = PLLSerial(self.usb_config.pll_port, (word,) * 3)
+                verified = ctypes.c_uint8()
+                error = ctypes.create_string_buffer(256)
+                with patch(
+                    "cim22._pll_serial.serial.Serial",
+                    side_effect=lambda **kwargs: serial_for_url(
+                        "loop://", do_not_open=True, **kwargs
+                    ),
+                ):
+                    try:
+                        status = controller.native.callback(
+                            None, 0, ctypes.byref(verified), error, len(error)
+                        )
+                        if status:
+                            raise RuntimeError(error.value.decode())
+                        assert verified.value == 1
+                    finally:
+                        controller.close()
             return 0.0
 
         def metadata(self) -> dict[str, object]:
@@ -422,6 +448,59 @@ def _worker_with_stub_model(
         {"cim22.web.engine": SimpleNamespace(DvsEngine=StubEngine)},
     ):
         compute_worker(directory, commands, cancel, parent_pid, first_action)
+
+
+@pytest.mark.filterwarnings(
+    "ignore:PLL target 25 MHz is not listed:RuntimeWarning"
+)
+@pytest.mark.parametrize(
+    ("port", "expected"),
+    [
+        ("loop://", {"status": "configured", "frequency_mhz": 24}),
+        ("unavailable", {"status": "failed"}),
+        (None, {"status": "unknown"}),
+    ],
+)
+def test_dvs_clock_status_from_worker(
+    port: str | None,
+    expected: dict[str, object],
+    tmp_path: Path,
+    inputs: Inputs,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from cim22.web import manager as implementation
+
+    monkeypatch.setattr(implementation, "worker_main", _worker_with_stub_model)
+    manager = TaskManager(tmp_path / "results", inputs[0])
+    try:
+        usb = dict(USB_CONFIG)
+        if port is not None:
+            usb.update(pll_port=port, clock_frequency_mhz="25")
+        task = manager.import_model(inputs[1], inputs[2], usb_config=usb)[
+            "task"
+        ]
+        assert "board_clock" not in task
+        if port is not None:
+            assert task["usb_config"]["clock_frequency_mhz"] == 25
+        manager.start("compile")
+        deadline = time.monotonic() + 10
+        while (task := manager.snapshot()["task"])["status"] in ACTIVE:
+            assert time.monotonic() < deadline, task
+            time.sleep(0.01)
+        if expected["status"] == "failed":
+            assert "PLL serial" in task["error"]
+            if manager.process is not None:
+                manager.process.join(timeout=5)
+            assert manager.snapshot()["task"]["board_clock"] == expected
+        else:
+            assert task["status"] == "ready"
+            assert task["board_clock"] == expected
+            manager.release_board()
+            assert manager.snapshot()["task"]["board_clock"] == {
+                "status": "unknown"
+            }
+    finally:
+        manager.close()
 
 
 def test_http_thread_retirement_keeps_compute_worker_alive(
@@ -774,12 +853,20 @@ def test_dvs_usb_config_is_persisted_across_restart(
     config = read_json(directory / "config.json")
     assert config["runtime"] == "usb"
     assert config["usb_config"] == USB_CONFIG
+    saved_usb = {**USB_CONFIG, "pll_port": "COM5", "clock_frequency_mhz": 15.75}
+    config["usb_config"] = saved_usb
+    save_json(directory / "config.json", config)
+    state = read_json(directory / "state.json")
+    state["board_clock"] = {"status": "configured", "frequency_mhz": 24}
+    state["usb_config"] = saved_usb
+    save_json(directory / "state.json", state)
     manager.close()
     manager = TaskManager(root, inputs[0])
     try:
         task = manager.snapshot()["task"]
         assert task["runtime"] == "usb"
-        assert task["usb_config"] == USB_CONFIG
+        assert task["usb_config"] == saved_usb
+        assert task["board_clock"] == {"status": "unknown"}
         validate_config(config)
     finally:
         manager.close()
@@ -844,6 +931,10 @@ def test_dvs_config_requires_persisted_layer_selection(inputs: Inputs) -> None:
         {**USB_CONFIG, "timing": {"work_delay_ms": "10"}},
         {**USB_CONFIG, "unknown": 1},
         {**USB_CONFIG, "pll": {}},
+        {**USB_CONFIG, "clock_frequency_mhz": 0},
+        {**USB_CONFIG, "clock_frequency_mhz": True},
+        {**USB_CONFIG, "clock_frequency_mhz": 25.5},
+        {**USB_CONFIG, "clock_frequency_mhz": 25.0},
     ],
 )
 def test_dvs_import_rejects_bad_board_config_before_task_creation(

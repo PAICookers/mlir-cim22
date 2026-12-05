@@ -266,6 +266,9 @@ test("DVS defaults and reimport draft survive same-task SSE", async ({
     await route.fulfill({ json: { task: ready } });
   });
   await page.goto("/#dvs");
+  await expect(
+    page.getByText("CIM 板卡时钟未配置", { exact: true }),
+  ).toBeVisible();
   const mode = page.getByRole("checkbox", {
     name: "仅将选定叶子层部署到 CIM，其余层在 CPU 执行",
   });
@@ -305,6 +308,18 @@ test("DVS defaults and reimport draft survive same-task SSE", async ({
   await expect(page.getByLabel("启动", { exact: true })).toHaveValue("20");
   await mode.uncheck();
   await page.getByLabel("计算", { exact: true }).fill("10");
+  await expect(page.getByLabel("目标频率（MHz）")).toBeDisabled();
+  await page.getByLabel("PLL 串口").fill(" COM5 ");
+  const frequency = page.getByLabel("目标频率（MHz）");
+  await frequency.fill("25.5");
+  expect(
+    await frequency.evaluate(
+      (input: HTMLInputElement) => input.validity.stepMismatch,
+    ),
+  ).toBe(true);
+  await page.getByRole("button", { name: "导入模型与测试集" }).click();
+  expect(bodies).toHaveLength(1);
+  await frequency.fill("25");
   await page.evaluate(
     (task) =>
       window.dispatchEvent(
@@ -325,8 +340,27 @@ test("DVS defaults and reimport draft survive same-task SSE", async ({
   await expect.poll(() => bodies.length).toBe(2);
   expect(bodies[1]).toMatchObject({
     cim_layers: null,
-    usb_config: { timing: { work_delay_ms: 10 } },
+    usb_config: {
+      pll_port: "COM5",
+      clock_frequency_mhz: 25,
+      timing: { work_delay_ms: 10 },
+    },
   });
+  for (const [boardClock, label] of [
+    [{ status: "configuring" }, "正在配置 CIM 板卡时钟…"],
+    [{ status: "configured", frequency_mhz: 24 }, "CIM 板卡时钟 24 MHz"],
+    [{ status: "unknown" }, "CIM 板卡当前频率未知"],
+    [{ status: "failed" }, "CIM 板卡时钟配置失败"],
+  ] as const) {
+    await page.evaluate(
+      (task) =>
+        window.dispatchEvent(
+          new CustomEvent("test:snapshot", { detail: { task } }),
+        ),
+      { ...ready, id: "minimal-usb", board_clock: boardClock },
+    );
+    await expect(page.getByText(label, { exact: true })).toBeVisible();
+  }
 });
 
 test("DVS layer discovery errors stay visible without crashing", async ({
@@ -389,7 +423,7 @@ test("DVS shows board execution controls for the current USB task", async ({
       ),
     ready,
   );
-  await expect(page.getByRole("status")).toHaveCount(0);
+  await expect(page.getByRole("status")).toHaveText("CIM 板卡时钟未配置");
   await expect(
     page.getByRole("button", { name: "运行一个样本", exact: true }),
   ).toBeEnabled();

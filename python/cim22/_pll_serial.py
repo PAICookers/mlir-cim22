@@ -3,8 +3,16 @@
 import ctypes
 import threading
 import time
+from collections.abc import Callable
+from contextvars import ContextVar
+from typing import Literal
 
 import serial
+
+type _PLLStatus = Literal["configuring", "configured", "failed"]
+_pll_observer: ContextVar[Callable[[_PLLStatus], None] | None] = ContextVar(
+    "pll_observer", default=None
+)
 
 _BytePointer = ctypes.POINTER(ctypes.c_uint8)
 _ClockCallback = ctypes.CFUNCTYPE(
@@ -34,6 +42,8 @@ class PLLSerial:
         self._current_verified = False
         self._echo_confirmed = False
         self._closed = False
+        # Keep observing even if ctypes enters Python on a different thread.
+        self._observer = _pll_observer.get()
         self.callback = _ClockCallback(self._configure_callback)
         self.native = ClockControl(self.callback, None)
 
@@ -121,16 +131,27 @@ class PLLSerial:
         capacity: int,
     ) -> int:
         verified[0] = 0
+        observer = self._observer if not self._echo_confirmed else None
         try:
+            if observer is not None:
+                observer("configuring")
             verified[0] = self.configure(phase)
+            if observer is not None and verified[0]:
+                observer("configured")
             return 0
         except BaseException as failure:
             # No Python exception may escape a ctypes callback into C++.
+            verified[0] = 0
             message = f"PLL serial {self.port}: {failure}"
             try:
                 self.close()
             except BaseException as cleanup:
                 message += f"; close failed: {cleanup}"
+            if observer is not None:
+                try:
+                    observer("failed")
+                except BaseException as notification:
+                    message += f"; reporting failed: {notification}"
             if error and capacity:
                 data = message.encode("utf-8", errors="replace")[: capacity - 1]
                 ctypes.memmove(error, data + b"\0", len(data) + 1)
