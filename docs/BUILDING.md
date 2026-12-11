@@ -166,7 +166,7 @@ cim22/
 
 ## GitHub Actions 预编译 wheel
 
-[wheel 工作流](../.github/workflows/wheels.yml) 在 `main` 的 wheel 输入发生变化或推送 `v*` 标签时自动构建，也支持从 Actions 页面手动运行；没有每日定时任务。Linux 使用 manylinux_2_28 x86-64，Windows 使用 Windows Server 2022 / MSVC x64；两者均为 Release、USB 开启、测试和 ONNX 导入器关闭。两平台的 validate job 都下载独立 wheel 和 checksum，在干净 Python 3.12 环境中运行相同的框架示例、focused pytest 和 Web UI smoke check。
+[wheel 工作流](../.github/workflows/wheels.yml) 在 `main` 的 wheel 输入发生变化或推送 `v*` 标签时自动构建，也支持从 Actions 页面手动运行；没有每日定时任务。Linux 使用 manylinux_2_28 x86-64，Windows 在 Windows Server 2022 上使用 MSVC x64 构建，在 Windows Server 2025 的普通终端中验证。两者均为 Release、USB 开启、测试和 ONNX 导入器关闭。两平台的 validate job 都下载独立 wheel 和 checksum，在干净 Python 3.12 环境中运行相同的框架示例、focused pytest 和 Web UI smoke check。
 
 每次运行只构建一次 Web 静态资源，Linux 和 Windows wheel 共用该产物。原生缓存按平台、
 固定的 LLVM 提交、CMake 和原生源码、平台 USB 依赖及打包配置计算键。精确命中时，
@@ -358,7 +358,7 @@ uv build --python 3.12 python --wheel --out-dir python/dist `
   -C "cmake.define.CYAPI_ROOT=$PWD/third_party/cyapi"
 ```
 
-Windows wheel 包含 `mlir-cim22-opt.exe`、`mlir-cim22-compile.exe`、`cim22_runtime.dll` 和模型链接所需的 `cim22_runtime.lib`。Python 后端使用 MSVC 将 COFF `.obj` 链接为模型 `.dll`，通过与 Linux 相同的模型 ABI 加载。安装及 DLL 重新加载见 [Python 安装](../.agents/skills/cim22-user-guide/references/install.md#创建环境并安装)和 [Session 与产物](../.agents/skills/cim22-user-guide/references/python-api.md#session-与产物)。
+Windows wheel 包含 `mlir-cim22-opt.exe`、`mlir-cim22-compile.exe`、`cim22_runtime.dll` 和模型链接所需的 `cim22_runtime.lib`。Python 后端在普通终端中发现本机 MSVC 和 Windows SDK，将 COFF `.obj` 链接为模型 `.dll`，通过与 Linux 相同的模型 ABI 加载。使用 wheel 编译模型的依赖见 [Windows 模型链接依赖](../.agents/skills/cim22-user-guide/references/install.md#windows-x64-的模型链接依赖)，DLL 重新加载见 [Session 与产物](../.agents/skills/cim22-user-guide/references/python-api.md#session-与产物)。
 
 开发环境的 `pyproject.toml` / `uv.lock` 按平台选择 [torch-mlir `v20261101` release wheel](https://github.com/llvm/torch-mlir/releases/tag/v20261101)：Linux 使用 `torch_mlir-20261101-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl`，Windows 使用 `torch_mlir-20261101-cp312-abi3-win_amd64.whl`。不引入 torch-mlir 源码。在配置好 MSVC x64、`MLIR_DIR` 和 SDK 后，可执行：
 

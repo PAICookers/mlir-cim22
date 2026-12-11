@@ -18,6 +18,8 @@ JAX 和 TensorFlow 运行相同的 INT8 Dense/ReLU 模型；PyTorch 运行 FP32 
 
 ## 启动
 
+Windows x64 的三个框架在软件仿真时也需要 MSVC 和 Windows SDK。先按[模型链接依赖](install.md#windows-x64-的模型链接依赖)装好组件，再从普通 PowerShell 或 CMD 启动工作台。
+
 先按[安装指南](install.md#安装到现有应用环境)在现有应用环境中装好两个 wheel。
 追加 `web` 和所需框架的 extra。下面的命令启用全部框架示例。若当前使用 CPU 版 PyTorch，且尚未安装
 匹配的 torchvision，可先从 PyTorch CPU 源安装。已有 torchvision 时，确认它与

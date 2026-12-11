@@ -21,7 +21,7 @@ Python 发行包名为 `mlir-cim22`，导入包和后端名为 `cim22`。一个 
 
 - PyTorch 可在 `torch.compile` 中通过 `options["cim_layers"]` 指定由 CIM 执行的模块。见 [Python 选层示例](python/README.md#按模块选层)。
 - JAX 模型通过 `cim22.jax.compile` 接入。安装 `jax` extra 后，可运行[固定权重的 Dense/ReLU 示例](python/examples/jax_compile.py)，对照 JAX、ONNX Runtime 和所选 CIM22 目标的输出。
-- [启动 Web 工作台](.agents/skills/cim22-user-guide/references/web.md)可运行框架示例、[为固定 DVS 模型选层](web/README.md#dvs-选层)或进行 MNIST 训练。
+- [启动 Web 工作台](web/README.md#启动工作台)可运行框架示例、[为固定 DVS 模型选层](web/README.md#dvs-选层)或进行 MNIST 训练。
 
 可直接调用 [`$cim22-user-guide`](.agents/skills/cim22-user-guide/SKILL.md)，例如“用 $cim22-user-guide 帮我在没有板卡的 Linux 机器上编译并运行第一个 PyTorch 模型”。
 

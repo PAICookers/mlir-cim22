@@ -76,7 +76,7 @@ with torch.inference_mode():
 选中模块生成 CIM 运算。设为 `"allow_host"` 可让成功编译但没有 CIM 运算的
 模块继续在 CPU 上执行，并记录警告。路径无效、目标未捕获或编译失败均会报错。
 
-Linux x86-64 和 Windows x64 使用同一接口，分别需要 `cc` 和 MSVC x64 工具链。
+Linux x86-64 编译模型需要 `cc`。Windows x64 需要 MSVC x64 工具和 Windows SDK，普通 PowerShell 可直接启动。组件选择与工具链覆盖见 [Windows 模型链接依赖](../.agents/skills/cim22-user-guide/references/install.md#windows-x64-的模型链接依赖)。
 使用板卡时选 `runtime="usb"` 并传入 USB 配置。产物和计数见
 [选层与执行报告](../.agents/skills/cim22-user-guide/references/python-api.md#按模块名选择-cim-执行)。
 

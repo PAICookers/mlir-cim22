@@ -6,11 +6,19 @@
 | 平台         | 环境要求                                                                        |
 | ------------ | ------------------------------------------------------------------------------- |
 | Linux x86-64 | glibc >= 2.28；`cc` 可执行文件及系统 C 运行库开发文件，GCC 或 Clang 均可      |
-| Windows x64  | 在 MSVC x64 开发者 PowerShell 中运行，确保 `cl`、`link` 和 Windows SDK 可用 |
+| Windows x64  | 安装 Visual Studio Build Tools 的 MSVC x64 工具和 Windows SDK，可从普通 PowerShell 启动 |
 
 wheel 包含原生编译器和运行库；模型编译最后仍需调用系统 C 工具链链接模型动态库。
 Linux 若没有 `cc` 但已安装 GCC/Clang，可设置 `CIM22_CC=gcc` 或
 `CIM22_CC=clang`。
+
+### Windows x64 的模型链接依赖
+
+1. 使用 **64 位 CPython 3.12** 和 `win_amd64` wheel。
+2. 打开 **Visual Studio Installer → 修改 → 使用 C++ 的桌面开发**，选中 **MSVC x64/x86 C++ 生成工具** 和一个 **Windows 10 SDK 或 Windows 11 SDK**。Visual Studio IDE 和独立的 Build Tools 均可。本项目已在 VS 2022 Build Tools 上验证。详见 [Microsoft 命令行工具安装说明](https://learn.microsoft.com/en-us/cpp/build/building-on-the-command-line)。
+3. 在普通 PowerShell 或 CMD 中启动 Python 或 `cim22-web`。三个框架的仿真都会在本机链接模型 DLL。CIM22 优先复用已配置的 x64 工具链，否则通过 Installer 附带的 `vswhere.exe` 查询安装位置，按从新到旧的顺序尝试。安装目录可自定义。详见 [Microsoft 的 VS 实例发现说明](https://github.com/microsoft/vswhere/wiki/Find-VC)。
+
+首次自动选择工具链时，CIM22 在临时目录链接一个最小 x64 DLL。同一进程、相同环境下的后续编译复用成功结果。如果没有可用工具链，错误消息会列出已尝试的安装位置。在 Installer 中补齐组件后可重试；更新正在使用的工具链后重新启动工作台。设置 `CIM22_CC` 会使用指定的编译器驱动及调用方环境；在 Windows 上该驱动须兼容 `cl.exe` 的命令行参数，并能访问匹配的 x64 链接器、MSVC 和 SDK 库。
 
 ## 准备 wheel
 
