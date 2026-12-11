@@ -166,7 +166,7 @@ cim22/
 
 ## GitHub Actions 预编译 wheel
 
-[wheel 工作流](../.github/workflows/wheels.yml) 在 `main` 的 wheel 输入发生变化或推送 `v*` 标签时自动构建，也支持从 Actions 页面手动运行；没有每日定时任务。Linux 使用 manylinux_2_28 x86-64，Windows 在 Windows Server 2022 上使用 MSVC x64 构建，在 Windows Server 2025 的普通终端中验证。两者均为 Release、USB 开启、测试和 ONNX 导入器关闭。两平台的 validate job 都下载独立 wheel 和 checksum，在干净 Python 3.12 环境中运行相同的框架示例、focused pytest 和 Web UI smoke check。
+[wheel 工作流](../.github/workflows/wheels.yml) 在 `main` 的 wheel 输入发生变化或推送 `v*` 标签时自动构建，也支持从 Actions 页面手动运行；没有每日定时任务。Linux 使用 manylinux_2_28 x86-64，Windows 在 Windows Server 2022 上使用 MSVC x64 构建，在 Windows Server 2025 的普通终端中验证。两者均为 Release、USB 开启、测试和 ONNX 导入器关闭。Linux 和 Windows 的 validate job 均在干净的 Python 3.12 环境中校验并安装 wheel，运行 PyTorch、TensorFlow 和 JAX 仿真示例，检查 CLI、原生运行库、Web 静态资源和 MNIST 依赖。安装后的 pytest 选取模型加载、串口协议、离线训练和 worker 错误回传用例。
 
 每次运行只构建一次 Web 静态资源，Linux 和 Windows wheel 共用该产物。原生缓存按平台、
 固定的 LLVM 提交、CMake 和原生源码、平台 USB 依赖及打包配置计算键。精确命中时，

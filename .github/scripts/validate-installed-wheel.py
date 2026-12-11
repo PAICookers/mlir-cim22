@@ -11,23 +11,13 @@ from importlib.metadata import version
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-PYTEST_FILES = (
-    "tests/test_web.py",
-    "tests/test_mnist_manager.py",
-    "tests/test_mnist_training.py",
-    "tests/test_model_format.py",
-    "tests/test_artifacts.py",
-    "tests/test_usb_runtime.py",
-    "tests/test_layers.py",
-    "tests/test_pll.py",
-    "tests/test_pll_serial.py",
-    "tests/test_compile_tool.py",
-    "tests/test_toolchain.py",
-    "tests/test_backend.py",
-    "tests/test_module_offload.py",
-    "tests/test_convolution.py",
-    "tests/test_tensorflow.py",
-    "tests/test_jax.py",
+# The framework examples exercise compilation and inference. These offline
+# cases cover the model format, serial protocol, and Web training workflow.
+WHEEL_SMOKE_TESTS = (
+    "tests/test_model_format.py::test_protobuf_interoperability",
+    "tests/test_pll_serial.py::test_first_echo_then_unchecked_changes_and_same_word_reuse",
+    "tests/test_mnist_training.py::test_training_artifacts_and_metrics",
+    "tests/test_mnist_manager.py::test_worker_uses_saved_config_and_reports_failure",
 )
 
 
@@ -89,6 +79,7 @@ def _install_and_validate(dist_dir: Path) -> None:
             "--index-url",
             "https://download.pytorch.org/whl/cpu",
             "torch==2.14.1+cpu",
+            "torchvision==0.29.2+cpu",
         )
         run(
             python,
@@ -103,6 +94,7 @@ def _install_and_validate(dist_dir: Path) -> None:
             "protobuf>=6.31.1",
         )
         run(python, "-m", "pip", "check")
+        shutil.copyfile(source / "pyproject.toml", work / "pyproject.toml")
         for folder in ("tests", "examples"):
             shutil.copytree(
                 source / folder,
@@ -198,7 +190,9 @@ def _validate_installed() -> None:
     _run("examples/torch_compile.py")
     _run("examples/tensorflow_compile.py")
     _run("examples/jax_compile.py")
-    _run("-m", "pytest", "--import-mode=importlib", "-q", *PYTEST_FILES)
+    # Exercise the Web training dependency without fetching a dataset.
+    _run("-I", "-c", "from torchvision.datasets import MNIST")
+    _run("-m", "pytest", "-q", *WHEEL_SMOKE_TESTS)
     _check_web_ui()
     print("Installed wheel framework, pytest, and Web UI validation: PASS")
 

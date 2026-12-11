@@ -73,14 +73,11 @@ def test_worker_uses_saved_config_and_reports_failure(
     original_streams = sys.stdout, sys.stderr
 
     def fail(config, progress):
-        from torchvision.datasets.utils import tqdm
-
         print("worker stdout", flush=True)
         if os.name == "posix":
             os.write(2, b"native stderr\n")
-        # torchvision creates this progress bar on stderr for each download.
-        with tqdm(total=1, desc="MNIST download") as bar:
-            bar.update(1)
+        # A download progress bar updates stderr in place.
+        print("\rMNIST download", file=sys.stderr, end="", flush=True)
         assert config.epochs == 3 and config.learning_rate == 0.005
         progress({"stage": "downloading", "message": "下载失败测试"})
         raise RuntimeError("network unavailable")
