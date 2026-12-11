@@ -7,6 +7,7 @@ import threading
 import time
 import traceback
 from collections.abc import Callable
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from typing import Literal
 from uuid import uuid4
@@ -23,9 +24,16 @@ def _worker_main(
 ) -> None:
     """Run training in a child process so downloads never block requests."""
     log_path = directory / "train.log"
-    with log_path.open("a", encoding="utf-8") as log:
-        os.dup2(log.fileno(), 1)
-        os.dup2(log.fileno(), 2)
+    # Windows console streams cannot flush to a file substituted via dup2.
+    with (
+        log_path.open("a", encoding="utf-8", buffering=1) as log,
+        redirect_stdout(log),
+        redirect_stderr(log),
+    ):
+        if os.name == "posix":
+            # Native libraries in the worker also write directly to these fds.
+            os.dup2(log.fileno(), 1)
+            os.dup2(log.fileno(), 2)
 
         def update(event: dict[str, object]) -> None:
             state = read_json(directory / "state.json")

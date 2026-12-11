@@ -1,5 +1,7 @@
 """Lifecycle regressions without network or long training runs."""
 
+import os
+import sys
 import threading
 import time
 from pathlib import Path
@@ -52,7 +54,9 @@ def test_cancel_stops_blocked_download_and_persists(tmp_path, monkeypatch):
         restored.close()
 
 
-def test_worker_uses_saved_config_and_reports_failure(tmp_path, monkeypatch):
+def test_worker_uses_saved_config_and_reports_failure(
+    tmp_path, monkeypatch, capfd
+):
     save_json(
         tmp_path / "config.json",
         {
@@ -66,17 +70,31 @@ def test_worker_uses_saved_config_and_reports_failure(tmp_path, monkeypatch):
         },
     )
     save_json(tmp_path / "state.json", {"status": "starting"})
-    monkeypatch.setattr(module.os, "dup2", lambda *args: None)
+    original_streams = sys.stdout, sys.stderr
 
     def fail(config, progress):
+        from torchvision.datasets.utils import tqdm
+
+        print("worker stdout", flush=True)
+        if os.name == "posix":
+            os.write(2, b"native stderr\n")
+        # torchvision creates this progress bar on stderr for each download.
+        with tqdm(total=1, desc="MNIST download") as bar:
+            bar.update(1)
         assert config.epochs == 3 and config.learning_rate == 0.005
         progress({"stage": "downloading", "message": "下载失败测试"})
         raise RuntimeError("network unavailable")
 
     monkeypatch.setattr(module, "train_mnist", fail)
+    # capfd restores the test process's native descriptors after the worker.
     module._worker_main(tmp_path)
     state = read_json(tmp_path / "state.json")
     assert state["status"] == "failed"
     assert state["error"] == "network unavailable"
-    assert "下载失败测试" in (tmp_path / "train.log").read_text()
+    assert (sys.stdout, sys.stderr) == original_streams
+    log = (tmp_path / "train.log").read_text(encoding="utf-8")
+    assert "worker stdout" in log and "MNIST download" in log
+    if os.name == "posix":
+        assert "native stderr" in log
+    assert "下载失败测试" in log
     assert not (tmp_path / "summary.json").exists()
