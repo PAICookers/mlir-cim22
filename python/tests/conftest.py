@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 import torch
 
+from cim22._toolchain import model_linker
 from cim22.runtime import compile_tool, runtime_library
 
 from ._generated import cim22_model_pb2 as proto
@@ -96,13 +97,6 @@ def inference_context(
 @pytest.fixture(scope="session")
 def native_runtime() -> Path:
     """Require only execution dependencies for metadata/loader tests."""
-    if (
-        shutil.which(
-            os.environ.get("CIM22_CC", "cl" if os.name == "nt" else "cc")
-        )
-        is None
-    ):
-        pytest.fail("Install a C linker or set CIM22_CC")
     return runtime_library()
 
 
@@ -247,7 +241,7 @@ const struct Model *cim22_model_v1(void) { return &model; }
             encoding="utf-8",
         )
         shared = tmp_path / ("fixture.dll" if os.name == "nt" else "fixture.so")
-        compiler = os.environ.get("CIM22_CC", "cl" if os.name == "nt" else "cc")
+        compiler, env = model_linker()
         command = (
             [
                 compiler,
@@ -262,7 +256,9 @@ const struct Model *cim22_model_v1(void) { return &model; }
             if os.name == "nt"
             else [compiler, "-shared", "-fPIC", str(source), "-o", str(shared)]
         )
-        subprocess.run(command, cwd=tmp_path, check=True, capture_output=True)
+        subprocess.run(
+            command, cwd=tmp_path, env=env, check=True, capture_output=True
+        )
         return shared
 
     return build

@@ -13,7 +13,8 @@ import numpy as np
 import pytest
 import torch
 
-from cim22.compiler import _compile_linalg, _emit_object
+from cim22._toolchain import model_linker
+from cim22.compiler import _compile_linalg, _emit_object, _link_model
 from cim22.runtime import MODEL_SUFFIX, Session, _load_library
 
 from ._generated import cim22_model_pb2 as proto
@@ -187,45 +188,11 @@ func.func @main(%input: tensor<1x2x8x8xi8>) -> tensor<1x17x3x3xi32> {{
         ],
         check=True,
         capture_output=True,
-        text=True,
     )
-    artifact_format = "shared"
-    artifact = packet
-    if artifact_format == "shared":
-        object_file = tmp_path / ("conv.obj" if os.name == "nt" else "conv.o")
-        artifact = tmp_path / f"conv{MODEL_SUFFIX}"
-        _emit_object(packet, object_file, "simulator")
-        subprocess.run(
-            [
-                os.environ.get("CIM22_CC", "cl"),
-                "/nologo",
-                "/LD",
-                "/MD",
-                str(object_file),
-                str(native_runtime.with_suffix(".lib")),
-                "/link",
-                f"/OUT:{artifact}",
-                "/EXPORT:cim22_model_v1",
-                f"/IMPLIB:{tmp_path / 'conv.lib'}",
-                "msvcrt.lib",
-            ]
-            if os.name == "nt"
-            else [
-                os.environ.get("CIM22_CC", "cc"),
-                "-shared",
-                "-Wl,-z,defs",
-                "-Wl,-Bsymbolic-functions",
-                "-Wl,-rpath,$ORIGIN",
-                str(object_file),
-                str(native_runtime),
-                "-lm",
-                "-o",
-                str(artifact),
-            ],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
+    object_file = tmp_path / ("conv.obj" if os.name == "nt" else "conv.o")
+    artifact = tmp_path / f"conv{MODEL_SUFFIX}"
+    _emit_object(packet, object_file, "simulator")
+    _link_model(object_file, native_runtime, artifact, *model_linker())
     value = (np.arange(128).reshape(1, 2, 8, 8) * 13 % 256 - 128).astype(
         np.int8
     )

@@ -112,12 +112,12 @@ def test_atomic_publication(
     assert hashlib.sha256(artifact.read_bytes()).digest() == original
     incomplete = tmp_path / f"incomplete{MODEL_SUFFIX}"
     with (
-        patch(
-            "subprocess.run",
-            return_value=subprocess.CompletedProcess([], 1, stderr="failed"),
-        ),
+        patch("cim22.compiler.subprocess") as compiler_process,
         pytest.raises(RuntimeError, match="CIM lowering failed"),
     ):
+        compiler_process.run.return_value = subprocess.CompletedProcess(
+            [], 1, stderr="failed"
+        )
         _compile(
             graph, torch.ones(2), runtime="simulator", artifact_path=incomplete
         )

@@ -13,6 +13,7 @@ from typing import Literal, TypedDict
 import torch
 from torch._dynamo.utils import dynamo_timed
 
+from ._toolchain import model_linker
 from .runtime import (
     MODEL_SUFFIX,
     Session,
@@ -131,9 +132,51 @@ def _emit_object(
     )
 
 
-def _run(command: list[str], stage: str) -> None:
+def _link_model(
+    object_file: Path,
+    library: Path,
+    shared: Path,
+    linker: str,
+    env: dict[str, str] | None,
+) -> None:
+    """Link an emitted object against the runtime for loading by Session."""
+    _run(
+        [
+            linker,
+            "/nologo",
+            "/LD",
+            "/MD",
+            str(object_file),
+            str(library.with_suffix(".lib")),
+            "/link",
+            f"/OUT:{shared}",
+            "/EXPORT:cim22_model_v1",
+            f"/IMPLIB:{shared.with_suffix('.lib')}",
+            "msvcrt.lib",
+        ]
+        if os.name == "nt"
+        else [
+            linker,
+            "-shared",
+            "-Wl,-z,defs",
+            "-Wl,-Bsymbolic-functions",
+            "-Wl,-rpath,$ORIGIN",
+            str(object_file),
+            str(library),
+            "-lm",
+            "-o",
+            str(shared),
+        ],
+        "shared-library link",
+        env=env,
+    )
+
+
+def _run(
+    command: list[str], stage: str, *, env: dict[str, str] | None = None
+) -> None:
     result = subprocess.run(
-        command, capture_output=True, text=True, errors="replace"
+        command, capture_output=True, text=True, errors="replace", env=env
     )
     if result.returncode:
         raise RuntimeError(
@@ -234,18 +277,12 @@ def _compile_linalg(
         / "bin"
         / ("mlir-cim22-opt.exe" if os.name == "nt" else "mlir-cim22-opt")
     )
-    linker = os.environ.get("CIM22_CC") or shutil.which(
-        "cl" if os.name == "nt" else "cc"
-    )
     try:
         compile_tool()
     except FileNotFoundError as error:
         raise ValueError(str(error)) from error
-    if not Path(executable).is_file() or not linker:
-        raise ValueError(
-            "CIM22 compilation needs mlir-cim22-opt and a C linker "
-            "(Windows: cl in an x64 MSVC developer shell; Linux: cc)"
-        )
+    if not Path(executable).is_file():
+        raise ValueError(f"Cannot find mlir-cim22-opt at {executable}")
     if artifact_path is not None:
         artifact_path = artifact_path.absolute()
         if artifact_path.suffix != MODEL_SUFFIX:
@@ -253,6 +290,7 @@ def _compile_linalg(
         if artifact_path.exists() or artifact_path.is_symlink():
             raise FileExistsError(f"Artifact already exists: {artifact_path}")
         artifact_path.parent.mkdir(parents=True, exist_ok=True)
+    linker, link_env = model_linker()
     pipeline = f"--cim-bf16-pipeline=stage=packet bf16-compensation={bf16_compensation}"
     if max_kernel_columns is not None:
         pipeline += f" max-kernel-columns={max_kernel_columns}"
@@ -291,35 +329,7 @@ def _compile_linalg(
         # Bind model-local function names locally; different loaded models may
         # all have an entry called main. The common runtime remains external.
         with dynamo_timed("cim22.link"):
-            _run(
-                [
-                    linker,
-                    "/nologo",
-                    "/LD",
-                    "/MD",
-                    str(object_file),
-                    str(library.with_suffix(".lib")),
-                    "/link",
-                    f"/OUT:{shared}",
-                    "/EXPORT:cim22_model_v1",
-                    f"/IMPLIB:{folder / 'model.lib'}",
-                    "msvcrt.lib",
-                ]
-                if os.name == "nt"
-                else [
-                    linker,
-                    "-shared",
-                    "-Wl,-z,defs",
-                    "-Wl,-Bsymbolic-functions",
-                    "-Wl,-rpath,$ORIGIN",
-                    str(object_file),
-                    str(library),
-                    "-lm",
-                    "-o",
-                    str(shared),
-                ],
-                "shared-library link",
-            )
+            _link_model(object_file, library, shared, linker, link_env)
         model_to_load = shared
         with ExitStack() as loaded_files:
             if os.name == "nt":
