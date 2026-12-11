@@ -7,7 +7,7 @@
 | 编译器本体       | CMake/Ninja            | 原生优化器、compile tool、runtime 库，可选 ONNX 工具  |
 | PyTorch 编译后端 | uv + scikit-build-core | 包含上述原生组件的 Python wheel 或 editable 安装 |
 
-仅使用预编译包时，直接阅读 [Python 用户快速开始](../.agents/skills/cim22-user-guide/references/install.md)。以下命令除另有说明外，均在**仓库根目录**执行。
+仅使用预编译包时，直接阅读 [Python 用户快速开始](../python/README.md#用户快速开始)。以下命令除另有说明外，均在**仓库根目录**执行。
 
 ## 环境与依赖
 
@@ -162,7 +162,7 @@ cim22/
   web/static/assets/
 ```
 
-按 [Python 安装指南](../.agents/skills/cim22-user-guide/references/install.md#创建环境并安装)安装该 wheel，再运行指南中的最小模型。
+按 [Python 安装指南](../python/README.md#安装预编译-wheel)安装该 wheel，再运行指南中的最小模型。
 
 ## GitHub Actions 预编译 wheel
 
@@ -211,6 +211,25 @@ Actions 直接使用仓库中的 [third_party/cyapi](../third_party/cyapi/README
 CyAPI 使用其原始许可，不适用本项目的 Apache 许可。Windows wheel 的 `.dist-info/licenses/third-party/cyapi/` 保留两份协议及依赖说明，`cim22/share/licenses/cyapi/license.rtf` 保留现有运行库许可副本。保留声明不改变协议授予的用途与分发范围；发布含 CyAPI 的产物时仍须遵守两份协议。
 
 ## 测试与开发
+
+### 同步源码项目的运行依赖
+
+以下命令从仓库根目录同步 Web、TensorFlow 和 JAX 的运行依赖，跳过开发依赖和 `mlir-cim22` 本身。按 `torch-mlir` 的来源选择一种方式。
+
+**本地 wheel**。先跳过 `torch-mlir` 同步其余依赖，再把与锁定版本和平台匹配的 wheel 装入同一环境：
+
+```sh
+uv sync --project python --python 3.12 --frozen --no-install-project --no-install-package torch-mlir --extra web --extra tensorflow --extra jax --no-dev
+uv pip install --python python/.venv --no-deps "<本地 torch-mlir wheel 的路径>"
+```
+
+**GitHub wheel**。让 `torch-mlir` 参与同步，uv 会使用锁文件中的平台 URL，缓存未命中时下载：
+
+```sh
+uv sync --project python --python 3.12 --locked --no-install-project --extra web --extra tensorflow --extra jax --no-dev
+```
+
+`--locked` 检查锁文件和项目声明是否一致，此时 uv 可能需要读取 GitHub wheel 的元数据。`--frozen` 直接使用现有锁文件，因此本地安装示例用它跳过这次检查。GitHub 安装也可以使用 `--frozen`。
 
 ### Python 开发
 

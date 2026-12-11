@@ -17,7 +17,7 @@ Python 发行包名为 `mlir-cim22`，导入包和后端名为 `cim22`。一个 
 
 ## 快速上手
 
-首次使用请从[安装 wheel 并编译第一个模型](.agents/skills/cim22-user-guide/references/install.md)开始。指南涵盖 Linux x86-64 和 Windows x64，可用软件仿真完成第一次推理。
+首次使用时，准备 Python 3.12，在应用工程中用 uv 安装 `mlir-cim22` 和对应平台的 `torch-mlir` wheel，运行 `uv run cim22 --info` 检查安装。然后用 `torch.compile` 选择 `cim22` 后端和 `simulator` 运行时，即可在没有板卡的机器上完成第一次推理。完整命令和可运行示例见 [Python 快速开始](python/README.md#用户快速开始)。
 
 - PyTorch 可在 `torch.compile` 中通过 `options["cim_layers"]` 指定由 CIM 执行的模块。见 [Python 选层示例](python/README.md#按模块选层)。
 - JAX 模型通过 `cim22.jax.compile` 接入。安装 `jax` extra 后，可运行[固定权重的 Dense/ReLU 示例](python/examples/jax_compile.py)，对照 JAX、ONNX Runtime 和所选 CIM22 目标的输出。

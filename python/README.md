@@ -4,9 +4,52 @@
 
 ## 用户快速开始
 
-- [安装预编译 wheel、编译并运行第一个模型](../.agents/skills/cim22-user-guide/references/install.md)
-- [PyTorch、TensorFlow、JAX、指定层执行和 USB 配置](../.agents/skills/cim22-user-guide/references/python-api.md)
-- [PyTorch 示例](examples/torch_compile.py)、[TensorFlow 示例](examples/tensorflow_compile.py)和 [JAX 示例](examples/jax_compile.py)
+### 安装预编译 wheel
+
+使用 64 位 Python 3.12 和 uv。Linux x86-64 需要 glibc 2.28 或更高版本、`cc` 和系统 C 运行库开发文件。Windows x64 需要 Visual Studio Build Tools 的 MSVC x64 工具和 Windows SDK。即使使用软件仿真，编译模型时也会调用系统链接器。
+
+在自己的 uv 应用目录中执行下列命令。新建应用可先运行 `uv init --python 3.12 cim22-demo`，再进入 `cim22-demo`。从 [Build wheels](https://github.com/PAICookers/mlir-cim22/actions/workflows/wheels.yml) 下载与本机平台匹配的 `mlir_cim22` wheel，放入应用的 `wheels/` 目录。以下路径均须替换为实际文件名。
+
+若使用 CPU 版 PyTorch，可先从 CPU 源安装：
+
+```sh
+uv add --index pytorch-cpu=https://download.pytorch.org/whl/cpu "torch>=2.14,<3"
+```
+
+再按 `torch-mlir` 的来源任选一条命令。两条都使用 [v20261101](https://github.com/llvm/torch-mlir/releases/tag/v20261101) 的 `cp312-abi3` wheel。Windows x64 选 `win_amd64`，Linux x86-64 选 `manylinux_2_27_x86_64.manylinux_2_28_x86_64`。
+
+```sh
+# 已有本地 torch-mlir wheel
+uv add "./wheels/<torch-mlir-wheel>.whl" "./wheels/<cim22-wheel>.whl"
+
+# 由 uv 下载：把第一个参数替换为该平台 .whl 文件的完整 GitHub 下载链接
+uv add "<torch-mlir-wheel-url>" "./wheels/<cim22-wheel>.whl"
+```
+
+保留通过路径安装的 wheel 文件。运行 `uv run cim22 --info` 确认解释器和模块路径指向应用环境。从源码仓库的 `uv.lock` 安装依赖时，见[同步源码项目的运行依赖](../docs/BUILDING.md#同步源码项目的运行依赖)。
+
+### 运行第一个模型
+
+将以下代码保存为应用目录中的 `first_model.py`，运行 `uv run python first_model.py`。首次调用触发编译并在模拟器上执行，成功时输出 `(1, 16)`。
+
+```python
+import torch
+from torch import nn
+
+torch.manual_seed(42)
+model = nn.Sequential(nn.Linear(64, 16), nn.ReLU()).eval()
+inputs = torch.ones(1, 64)
+with torch.inference_mode():
+    compiled = torch.compile(
+        model, backend="cim22", fullgraph=True, dynamic=False,
+        options={"runtime": "simulator"},
+    )
+    output = compiled(inputs)
+    torch.testing.assert_close(output, model(inputs), rtol=0.05, atol=0.05)
+print(tuple(output.shape))
+```
+
+TensorFlow 和 JAX 应用可分别用 `uv add "./wheels/<cim22-wheel>.whl[tensorflow]"` 或 `uv add "./wheels/<cim22-wheel>.whl[jax]"` 安装对应依赖。三个框架的完整调用见 [PyTorch 示例](examples/torch_compile.py)、[TensorFlow 示例](examples/tensorflow_compile.py)和 [JAX 示例](examples/jax_compile.py)。
 
 ## 按模块选层
 

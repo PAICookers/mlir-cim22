@@ -17,8 +17,7 @@ Linux 若没有 `cc` 但已安装 GCC/Clang，可设置 `CIM22_CC=gcc` 或
 1. 从 [Build wheels 的成功运行](https://github.com/PAICookers/mlir-cim22/actions/workflows/wheels.yml)
    下载本平台的 `mlir_cim22-*.whl`，记录运行提交。
    Linux 选择 `manylinux_2_28_x86_64`，Windows 选择 `win_amd64`。
-2. 从 [torch-mlir v20261101](https://github.com/llvm/torch-mlir/releases/tag/v20261101)
-   下载 CPython 3.12 对应的平台 wheel。
+2. 为 `torch-mlir` 选择与当前平台匹配的 CPython 3.12 wheel。已有本地文件时使用其路径；由 uv 下载时使用表中的 GitHub 链接。
 
    | 平台 | torch-mlir wheel |
    | --- | --- |
@@ -36,7 +35,38 @@ Linux 若没有 `cc` 但已安装 GCC/Clang，可设置 `CIM22_CC=gcc` 或
 `Get-FileHash -Algorithm SHA256 "<cim22-wheel>.whl"` 计算摘要，与校验文件中的
 第一列比较。
 
-## 安装到现有应用环境
+## 用 uv 安装 torch-mlir
+
+`torch-mlir` 有两种 wheel 来源：本地文件和 GitHub Release。源码仓库的锁文件已按平台指定 GitHub 地址；在自己的应用工程中，可以用 `uv add` 登记所选来源。
+
+### 在源码仓库中安装 torch-mlir
+
+在源码仓库的 `python/` 目录执行以下两种方式之一。两种方式都为 Python 3.12
+同步 Web、TensorFlow 和 JAX 依赖，并跳过开发依赖和 `mlir-cim22` 本身。
+
+**已有本地 wheel。** 先按现有 `uv.lock` 安装其余依赖，再把当前平台的
+`torch-mlir` wheel 装入同一环境。将第二条命令中的路径换成实际文件路径。
+
+```sh
+uv sync --python 3.12 --frozen --no-install-project --no-install-package torch-mlir --extra web --extra tensorflow --extra jax --no-dev
+uv pip install --python .venv --no-deps "./wheels/<torch-mlir-wheel>.whl"
+```
+
+`--no-install-package torch-mlir` 只跳过该包的安装，其依赖仍由第一条命令同步。
+`--frozen` 直接使用现有锁文件，避免校验时因缺少缓存而访问 GitHub 获取
+`torch-mlir` 元数据。新环境中的其他依赖仍可能需要下载。
+
+**由 uv 从 GitHub 安装。** 锁文件已记录 Linux 和 Windows 各自的 wheel URL。
+让 `torch-mlir` 参与同步，uv 会选择当前平台的 wheel，缓存未命中时从 GitHub 下载。
+
+```sh
+uv sync --python 3.12 --locked --no-install-project --extra web --extra tensorflow --extra jax --no-dev
+```
+
+这里的 `--locked` 会检查 `uv.lock` 与 `pyproject.toml` 是否一致。若直接信任
+已有锁文件，也可以换成 `--frozen`，wheel 来源相同。
+
+### 安装到现有应用环境
 
 在用户自己的应用工程目录执行以下命令。`uv add` 将两个预编译 wheel
 登记为应用依赖，并安装到应用已有的工程环境。
@@ -48,15 +78,25 @@ CPU 版本，可执行以下命令。已有不兼容版本时，先按应用自�
 uv add --index pytorch-cpu=https://download.pytorch.org/whl/cpu "torch>=2.14,<3"
 ```
 
-在同一个环境中安装两个 wheel，然后检查依赖。
+已有本地 `torch-mlir` wheel 时，使用文件路径：
 
 ```sh
 uv add "./wheels/<torch-mlir-wheel>.whl" "./wheels/<cim22-wheel>.whl"
+```
+
+由 uv 从 GitHub 下载时，将 `<torch-mlir-wheel-url>` 替换为[平台表](#准备-wheel)中对应 wheel 的完整链接：
+
+```sh
+uv add "<torch-mlir-wheel-url>" "./wheels/<cim22-wheel>.whl"
+```
+
+任选一种方式安装后，检查应用环境的依赖：
+
+```sh
 uv run uv pip check
 ```
 
-应用的 `pyproject.toml` 和 `uv.lock` 会记录 wheel 路径。将 wheel 保留在
-相应位置，供后续 `uv run` 或 `uv sync` 使用。Web、JAX 或 TensorFlow 应用按
+应用的 `pyproject.toml` 和 `uv.lock` 会记录所选的路径或 URL。通过路径安装的 wheel 需保留在原位置，供后续 `uv run` 或 `uv sync` 使用。Web、JAX 或 TensorFlow 应用按
 对应小节选择 extra。
 
 安装 `tensorflow` extra 会由 TensorFlow 自动带入 `ml_dtypes`。仅使用
