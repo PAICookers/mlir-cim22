@@ -13,6 +13,8 @@ from tempfile import TemporaryDirectory
 
 PYTEST_FILES = (
     "tests/test_web.py",
+    "tests/test_mnist_manager.py",
+    "tests/test_mnist_training.py",
     "tests/test_model_format.py",
     "tests/test_artifacts.py",
     "tests/test_usb_runtime.py",
@@ -20,6 +22,7 @@ PYTEST_FILES = (
     "tests/test_pll.py",
     "tests/test_pll_serial.py",
     "tests/test_compile_tool.py",
+    "tests/test_toolchain.py",
     "tests/test_backend.py",
     "tests/test_module_offload.py",
     "tests/test_convolution.py",

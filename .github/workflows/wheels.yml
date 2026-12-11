@@ -497,7 +497,7 @@ jobs:
             dist-dir: manylinux
             wheel-tag: manylinux_2_28_x86_64
           - platform: windows
-            runner: windows-2022
+            runner: windows-2025
             dist-dir: windows
             wheel-tag: win_amd64
     runs-on: ${{ matrix.runner }}
@@ -517,12 +517,6 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
-
-      - name: Prepare Windows validation environment
-        if: matrix.platform == 'windows'
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: x64
 
       - name: Validate installed wheel outside checkout
         run: python .github/scripts/validate-installed-wheel.py python/dist/${{ matrix.dist-dir }}
