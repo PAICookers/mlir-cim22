@@ -28,9 +28,12 @@ from .usb import parse_usb_config
 
 
 def _load_model_module(model_dir: Path) -> object:
+    source = model_dir / "model_mobilenet_snn_deploy.py"
+    if not source.is_file():
+        raise ValueError(f"找不到模型定义文件：{source}。请检查 --model-dir。")
     spec = importlib.util.spec_from_file_location(
         "cim22_local_dvs_model",
-        model_dir / "model_mobilenet_snn_deploy.py",
+        source,
     )
     if spec is None or spec.loader is None:
         raise ValueError("无法读取固定 DVS 模型定义")
@@ -113,9 +116,14 @@ class DvsEngine:
             raise ValueError("运行环境已变化，请重新导入为新任务")
         save_json(identity_path, identity)
         module = _load_model_module(Path(config["model_dir"]))
-        checkpoint = torch.load(
-            config["weights"], map_location="cpu", weights_only=True
-        )
+        try:
+            checkpoint = torch.load(
+                config["weights"], map_location="cpu", weights_only=True
+            )
+        except EOFError as error:
+            raise ValueError(
+                f"模型权重文件提前结束：{config['weights']}"
+            ) from error
         for key, expected in {
             "channels": 16,
             "expansion": 2,

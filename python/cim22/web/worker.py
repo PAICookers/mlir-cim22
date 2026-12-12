@@ -6,6 +6,7 @@ import signal
 import time
 import traceback
 from collections.abc import Callable
+from contextlib import redirect_stderr, redirect_stdout
 from multiprocessing.connection import Connection
 from multiprocessing.synchronize import Event
 from pathlib import Path
@@ -43,9 +44,22 @@ def worker_main(
     # Windows has no prctl equivalent; the manager owns normal child cleanup.
     if os.getppid() != parent_pid:
         return
-    with (directory / "worker.log").open("a") as log:
-        os.dup2(log.fileno(), 1)
-        os.dup2(log.fileno(), 2)
+    with (
+        (directory / "worker.log").open(
+            "a", encoding="utf-8", buffering=1
+        ) as log,
+        redirect_stdout(log),
+        redirect_stderr(log),
+    ):
+        if os.name == "posix":
+            os.dup2(log.fileno(), 1)
+            os.dup2(log.fileno(), 2)
+        _run_worker(directory, commands, cancel, first_action)
+
+
+def _run_worker(
+    directory: Path, commands: Connection, cancel: Event, first_action: str
+) -> None:
     state = read_json(directory / "state.json")
 
     def update(**changes: object) -> None:
@@ -91,20 +105,25 @@ def worker_main(
         if first_action != "compile":
             run_samples(directory, config, engine, cancel, update, first_action)
         while True:
-            command = commands.recv()
+            try:
+                command = commands.recv()
+            except EOFError:
+                return
             if command == "close":
                 return
             if command not in {"single", "full"}:
                 raise ValueError("未知运行命令")
             validate_config(config)
             run_samples(directory, config, engine, cancel, update, command)
-    except EOFError:
-        return
     except Exception as error:
         # Process boundary: persist all failures, including third-party model
         # errors, and keep the traceback in the local worker log.
+        update(
+            status="interrupted",
+            error=str(error) or type(error).__name__,
+            compiled=False,
+        )
         traceback.print_exc()
-        update(status="interrupted", error=str(error), compiled=False)
     finally:
         commands.close()
 

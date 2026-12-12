@@ -185,11 +185,12 @@ def make_config(
     """Index cached frames using the fixed training label order."""
     parse_usb_config(usb_config)
     source = model_dir / "model_mobilenet_snn_deploy.py"
-    for path in (source, weights):
-        if not path.is_file():
-            raise ValueError(f"找不到文件：{path}")
+    if not source.is_file():
+        raise ValueError(f"找不到模型定义文件：{source}。请检查 --model-dir。")
+    if not weights.is_file():
+        raise ValueError(f"找不到模型权重文件：{weights}")
     if not dataset.is_dir():
-        raise ValueError("测试集目录不存在")
+        raise ValueError(f"测试集目录不存在：{dataset}")
     unknown = {p.name for p in dataset.iterdir() if p.is_dir()} - set(CLASSES)
     if unknown:
         raise ValueError(f"未知类别目录：{sorted(unknown)}")
@@ -203,7 +204,9 @@ def make_config(
         for path in sorted((dataset / name).glob("*.npz"))
     ]
     if not entries:
-        raise ValueError("目录中没有 <类别 0–10>/*.npz 缓存样本")
+        raise ValueError(
+            f"测试集目录 {dataset} 中没有 <类别 0–10>/*.npz 缓存样本"
+        )
     return {
         "model_dir": str(model_dir),
         "weights": str(weights),

@@ -87,6 +87,26 @@ def test_unknown_classes_and_empty_dataset(inputs: Inputs) -> None:
         make_config(inputs[0], inputs[1], empty, usb_config=USB_CONFIG)
 
 
+def test_moved_weights_report_the_failed_path(
+    tmp_path: Path, inputs: Inputs
+) -> None:
+    manager = TaskManager(tmp_path / "results", inputs[0])
+    try:
+        manager.import_model(inputs[1], inputs[2], usb_config=USB_CONFIG)
+        inputs[1].unlink()
+        manager.start("compile")
+        manager.process.join(timeout=45)
+        assert manager.process.exitcode == 0
+        task = manager.snapshot()["task"]
+        assert task["status"] == "interrupted"
+        assert str(inputs[1]) in task["error"]
+        assert "权重文件" in task["error"]
+        log = (manager.current / "worker.log").read_text(encoding="utf-8")
+        assert task["error"] in log
+    finally:
+        manager.close()
+
+
 class FakeEngine:
     """Known predictions/times independent of IO and wall-clock overhead."""
 
@@ -377,15 +397,23 @@ def test_failed_atomic_replace_preserves_previous_csv(
     assert (tmp_path / "results.csv").read_bytes() == original
 
 
+@pytest.mark.parametrize(
+    "saved_error", [None, "找不到模型权重文件：/old/weights.pt"]
+)
 def test_worker_death_is_explicitly_interrupted(
     tmp_path: Path,
     inputs: Inputs,
+    saved_error: str | None,
 ) -> None:
     manager = TaskManager(tmp_path / "results", inputs[0])
     try:
         manager.import_model(inputs[1], inputs[2], usb_config=USB_CONFIG)
         state = read_json(manager.current / "state.json")
-        state.update(status="ready", compiled=True)
+        state.update(
+            status="interrupted" if saved_error else "ready",
+            compiled=not saved_error,
+            error=saved_error,
+        )
         save_json(manager.current / "state.json", state)
         process = manager.context.Process(target=time.sleep, args=(30,))
         process.start()
@@ -394,7 +422,11 @@ def test_worker_death_is_explicitly_interrupted(
         process.join(timeout=5)
         state = manager.snapshot()["task"]
         assert state["status"] == "interrupted"
-        assert "退出码" in state["error"]
+        if saved_error:
+            assert state["error"] == saved_error
+        else:
+            assert "退出码" in state["error"]
+            assert str(manager.current / "worker.log") in state["error"]
         assert not state["compiled"]
         assert manager.process is None
     finally:
@@ -710,14 +742,12 @@ def test_resume_rejects_changed_python_backend(
         engine, "digest", lambda path: revisions.get(path.name, "unchanged")
     )
 
-    def reach_model_load(*args: object, **kwargs: object) -> None:
-        raise RuntimeError("model loading reached")
-
-    monkeypatch.setattr(engine.torch, "load", reach_model_load)
+    inputs[1].write_bytes(b"")
     config = make_config(*inputs, usb_config=USB_CONFIG)
     for _ in range(2):
-        with pytest.raises(RuntimeError, match="model loading reached"):
+        with pytest.raises(ValueError, match="权重文件提前结束") as error:
             engine.DvsEngine(config, tmp_path)
+        assert str(inputs[1]) in str(error.value)
     if changed_source == "usb_config":
         config["usb_config"] = {**USB_CONFIG, "timing": {"work_delay_ms": 20}}
     else:

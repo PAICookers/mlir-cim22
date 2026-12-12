@@ -105,7 +105,11 @@ class TaskManager:
                 state = read_json(self.current / "state.json")
                 state.update(
                     status="interrupted",
-                    error=f"计算进程异常退出（退出码 {code}），已保存结果可续跑",
+                    error=state.get("error")
+                    or (
+                        f"计算进程异常退出（退出码 {code}），"
+                        f"请查看日志：{self.current / 'worker.log'}"
+                    ),
                 )
                 save_json(self.current / "state.json", state)
             self._recover(

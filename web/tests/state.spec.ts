@@ -234,8 +234,8 @@ test("DVS defaults and reimport draft survive same-task SSE", async ({
   await page.route("**/api/defaults", (route) =>
     route.fulfill({
       json: {
-        weights: ready.weights,
-        dataset: ready.dataset,
+        weights: "/moved/weights.pt",
+        dataset: "/moved/test",
         cim_layers: ["head"],
       },
     }),
@@ -339,6 +339,8 @@ test("DVS defaults and reimport draft survive same-task SSE", async ({
   await page.getByRole("button", { name: "导入模型与测试集" }).click();
   await expect.poll(() => bodies.length).toBe(2);
   expect(bodies[1]).toMatchObject({
+    weights: "/moved/weights.pt",
+    dataset: "/moved/test",
     cim_layers: null,
     usb_config: {
       pll_port: "COM5",

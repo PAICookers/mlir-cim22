@@ -51,6 +51,9 @@ model-package/
 uv run cim22-web --model-dir "<模型包目录>" --examples-dir "<仓库目录>/python/examples"
 ```
 
+DVS 导入表单按当前 `--model-dir` 填写权重和测试集的默认路径。移动模型包后，
+用新目录重新启动服务并重新导入，已有任务保留创建时的输入路径。
+
 wheel 不包含框架示例脚本；`--examples-dir` 应指向项目 wheel 对应提交的 `python/examples/`。
 
 打开[工作台](http://127.0.0.1:8000)，选择 PyTorch、TensorFlow、JAX、DVS 或 MNIST 操作。

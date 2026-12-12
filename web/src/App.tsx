@@ -338,13 +338,11 @@ export default function App() {
       setTask(snapshot.task);
       if (snapshot.task && importedTask.current !== snapshot.task.id) {
         importedTask.current = snapshot.task.id;
-        setWeights(snapshot.task.weights);
         setDvsUsb({
           ...initialUsb,
           ...snapshot.task.usb_config,
           timing: { ...initialUsb.timing, ...snapshot.task.usb_config.timing },
         });
-        setDataset(snapshot.task.dataset);
         setSelectedCimLayers(snapshot.task.cim_layers ?? []);
         setHybridMode(snapshot.task.execution_mode === "hybrid");
         setShowImport(false);
