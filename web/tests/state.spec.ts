@@ -196,9 +196,16 @@ test("framework verification exposes the USB configuration", async ({
   await page.goto("/#tensorflow");
   await page.getByRole("button", { name: "CIM 板卡" }).click();
   await expect(page.getByText("板卡配置", { exact: true })).toBeVisible();
+  const frequency = page.getByLabel("目标频率（MHz）");
+  await frequency.fill("25.5");
+  await page.getByRole("button", { name: "编译验证" }).click();
+  await expect(frequency).toBeFocused();
+  expect(payload).toBeUndefined();
+  await frequency.fill("24");
   await page.getByRole("button", { name: "编译验证" }).click();
   await expect.poll(() => payload?.runtime).toBe("usb");
   expect(payload?.usb_config).toMatchObject({
+    clock_frequency_mhz: 24,
     vendor_id: 1204,
     product_id: 241,
     bulk_in_endpoint: 129,
@@ -308,7 +315,7 @@ test("DVS defaults and reimport draft survive same-task SSE", async ({
   await expect(page.getByLabel("启动", { exact: true })).toHaveValue("20");
   await mode.uncheck();
   await page.getByLabel("计算", { exact: true }).fill("10");
-  await expect(page.getByLabel("目标频率（MHz）")).toBeDisabled();
+  await expect(page.getByLabel("目标频率（MHz）")).toBeEnabled();
   await page.getByLabel("PLL 串口").fill(" COM5 ");
   const frequency = page.getByLabel("目标频率（MHz）");
   await frequency.fill("25.5");

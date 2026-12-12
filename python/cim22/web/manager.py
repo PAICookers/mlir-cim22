@@ -21,7 +21,7 @@ from .storage import (
     save_json,
     totals,
 )
-from .usb import parse_usb_config
+from .usb import board_form_fields, parse_usb_config
 from .worker import worker_main
 
 USE_DEFAULT_CIM_LAYERS = object()
@@ -145,15 +145,7 @@ class TaskManager:
     ) -> Document:
         with self.lock:
             self._ensure_idle()
-            if (frequency := usb_config.get("clock_frequency_mhz")) is not None:
-                try:
-                    # Parse integer text without truncating a JSON float.
-                    usb_config = {
-                        **usb_config,
-                        "clock_frequency_mhz": int(str(frequency)),
-                    }
-                except ValueError as error:
-                    raise ValueError("目标频率必须为正整数") from error
+            usb_config = board_form_fields(usb_config)
             selected_layers = (
                 self.default_cim_layers
                 if cim_layers is USE_DEFAULT_CIM_LAYERS

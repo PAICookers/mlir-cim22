@@ -34,7 +34,7 @@ from cim22.web.storage import (
     totals,
     validate_config,
 )
-from cim22.web.usb import parse_usb_config
+from cim22.web.usb import parse_usb_config, resolve_board_usb
 from cim22.web.worker import run_samples
 from cim22.web.worker import worker_main as compute_worker
 
@@ -329,6 +329,58 @@ def test_failed_example_keeps_group_results(
         assert [row["passed"] for row in state["cases"]] == [True, False, True]
 
 
+def test_web_pll_port_selection(monkeypatch: pytest.MonkeyPatch) -> None:
+    ports = [SimpleNamespace(device="unrelated", vid=0x0403, pid=0x6014)]
+    monkeypatch.setattr("serial.tools.list_ports.comports", lambda: ports)
+    with pytest.raises(ValueError, match="未发现"):
+        resolve_board_usb({})
+    ports.append(SimpleNamespace(device="COM9", vid=0x1A86, pid=0x7523))
+    config = parse_usb_config(
+        resolve_board_usb({**USB_CONFIG, "clock_frequency_mhz": 24})
+    )
+    assert config.pll_port == "COM9"
+    assert config.clock_setting.actual_frequency_mhz == 24
+    ports.append(SimpleNamespace(device="COM10", vid=0x1A86, pid=0x7523))
+    with pytest.raises(ValueError, match="多个"):
+        resolve_board_usb({})
+    assert resolve_board_usb({"pll_port": " COM10 "})["pll_port"] == "COM10"
+
+
+def test_framework_board_reports_input_and_discovery_errors(
+    tmp_path: Path, inputs: Inputs
+) -> None:
+    app = create_app(tmp_path / "results", inputs[0])
+    body = {"framework": "pytorch", "runtime": "usb"}
+    with (
+        TestClient(app, base_url="http://127.0.0.1") as client,
+        patch(
+            "serial.tools.list_ports.comports",
+            side_effect=OSError("driver unavailable"),
+        ) as scan,
+    ):
+        for frequency in (0, 25.5, True):
+            response = client.post(
+                "/api/examples/run",
+                json={
+                    **body,
+                    "usb_config": {
+                        **USB_CONFIG,
+                        "clock_frequency_mhz": frequency,
+                    },
+                },
+            )
+            assert response.status_code == 409
+            assert "正整数" in response.json()["detail"]
+        scan.assert_not_called()
+        response = client.post(
+            "/api/examples/run", json={**body, "usb_config": USB_CONFIG}
+        )
+        assert response.status_code == 409
+        assert "driver unavailable" in response.json()["detail"]
+        assert "PLL 串口" in response.json()["detail"]
+        assert client.get("/api/examples/state").json()["task"] is None
+
+
 def test_example_usb_config_reuses_runtime_validation() -> None:
     config = parse_usb_config(
         {
@@ -475,9 +527,17 @@ def _worker_with_stub_model(
         def metadata(self) -> dict[str, object]:
             return {}
 
-    with patch.dict(
-        "sys.modules",
-        {"cim22.web.engine": SimpleNamespace(DvsEngine=StubEngine)},
+    with (
+        patch.dict(
+            "sys.modules",
+            {"cim22.web.engine": SimpleNamespace(DvsEngine=StubEngine)},
+        ),
+        patch(
+            "serial.tools.list_ports.comports",
+            return_value=[
+                SimpleNamespace(device="loop://", vid=0x1A86, pid=0x7523)
+            ],
+        ),
     ):
         compute_worker(directory, commands, cancel, parent_pid, first_action)
 
@@ -490,7 +550,7 @@ def _worker_with_stub_model(
     [
         ("loop://", {"status": "configured", "frequency_mhz": 24}),
         ("unavailable", {"status": "failed"}),
-        (None, {"status": "unknown"}),
+        (None, {"status": "configured", "frequency_mhz": 128}),
     ],
 )
 def test_dvs_clock_status_from_worker(
@@ -515,7 +575,8 @@ def test_dvs_clock_status_from_worker(
         if port is not None:
             assert task["usb_config"]["clock_frequency_mhz"] == 25
         manager.start("compile")
-        deadline = time.monotonic() + 10
+        # A cold Windows spawn imports the test module before opening serial.
+        deadline = time.monotonic() + 45
         while (task := manager.snapshot()["task"])["status"] in ACTIVE:
             assert time.monotonic() < deadline, task
             time.sleep(0.01)
@@ -590,7 +651,11 @@ def test_http_thread_retirement_keeps_compute_worker_alive(
 
 @pytest.mark.parametrize(
     ("framework", "script"),
-    [("pytorch", "torch_compile.py"), ("jax", "jax_compile.py")],
+    [
+        ("pytorch", "torch_compile.py"),
+        ("jax", "jax_compile.py"),
+        ("tensorflow", "tensorflow_compile.py"),
+    ],
 )
 def test_framework_board_run_releases_idle_dvs_worker(
     framework: str,
@@ -602,6 +667,10 @@ def test_framework_board_run_releases_idle_dvs_worker(
     from cim22.web import manager as implementation
 
     monkeypatch.setattr(implementation, "worker_main", _worker_with_stub_model)
+    monkeypatch.setattr(
+        "serial.tools.list_ports.comports",
+        lambda: [SimpleNamespace(device="loop://", vid=0x1A86, pid=0x7523)],
+    )
     examples = tmp_path / "examples"
     examples.mkdir()
     (examples / script).write_text(
@@ -647,6 +716,10 @@ def test_framework_board_run_releases_idle_dvs_worker(
             ).status_code
             == 200
         )
+        board_fields = read_json(app.state.examples.current / "usb-config.json")
+        board = parse_usb_config(board_fields)
+        assert board.pll_port == "loop://"
+        assert board.clock_setting.actual_frequency_mhz == 128
         state = client.get("/api/state").json()["task"]
         assert state["status"] == "ready"
         assert not state["compiled"]

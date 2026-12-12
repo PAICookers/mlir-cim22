@@ -14,6 +14,8 @@ from typing import TYPE_CHECKING
 
 from cim22._pll_serial import _pll_observer, _PLLStatus
 
+from .usb import resolve_board_usb
+
 if TYPE_CHECKING:
     from .engine import DvsEngine
 
@@ -74,10 +76,11 @@ def _run_worker(
         update(status="loading")
         from .engine import DvsEngine
 
-        engine = DvsEngine(config, directory)
+        engine = DvsEngine(
+            {**config, "usb_config": resolve_board_usb(config["usb_config"])},
+            directory,
+        )
         clock_setting = engine.usb_config.clock_setting
-        if engine.usb_config.pll_port is None:
-            update(board_clock={"status": "unknown"})
 
         def observe_clock(status: _PLLStatus) -> None:
             clock: Document = {"status": status}

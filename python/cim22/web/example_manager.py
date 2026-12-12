@@ -10,7 +10,7 @@ from typing import Literal
 from uuid import uuid4
 
 from .storage import Document, read_json, save_json
-from .usb import parse_usb_config
+from .usb import board_form_fields, parse_usb_config, resolve_board_usb
 
 Framework = Literal["tensorflow", "pytorch", "jax"]
 Runtime = Literal["simulator", "usb"]
@@ -143,10 +143,9 @@ class ExampleManager:
             if runtime == "usb":
                 if usb_config is None:
                     raise ValueError("usb 后端必须提供 usb_config")
-                try:
-                    parse_usb_config(usb_config)
-                except (TypeError, ValueError) as error:
-                    raise ValueError(str(error)) from error
+                usb_config = board_form_fields(usb_config)
+                parse_usb_config(usb_config)
+                usb_config = resolve_board_usb(usb_config)
             elif usb_config is not None:
                 raise ValueError("simulator 不接受 usb_config")
             script = self.examples_dir / SCRIPTS[framework]

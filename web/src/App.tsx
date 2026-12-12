@@ -732,12 +732,10 @@ function UsbFields({
   usb,
   setUsb,
   disabled,
-  configureClock = false,
 }: {
   usb: UsbConfig;
   setUsb: (update: (current: UsbConfig) => UsbConfig) => void;
   disabled: boolean;
-  configureClock?: boolean;
 }) {
   const updateUsb = <K extends keyof UsbConfig>(key: K, value: UsbConfig[K]) =>
     setUsb((current) => ({ ...current, [key]: value }));
@@ -779,44 +777,40 @@ function UsbFields({
           </label>
         ))}
       </div>
-      {configureClock && (
-        <div className="mt-3 grid gap-3 sm:grid-cols-3">
-          <label className="text-xs text-muted-foreground">
-            PLL 串口
-            <Input
-              className="mt-1 bg-white"
-              placeholder="例如 /dev/ttyUSB0 或 COM5"
-              value={usb.pll_port ?? ""}
-              onChange={(event) =>
-                updateUsb("pll_port", event.target.value || undefined)
-              }
-              disabled={disabled}
-            />
-          </label>
-          <label className="text-xs text-muted-foreground">
-            目标频率（MHz）
-            <Input
-              className="mt-1 bg-white"
-              type="number"
-              min="1"
-              step="1"
-              placeholder="默认 128"
-              value={usb.clock_frequency_mhz ?? ""}
-              onChange={(event) =>
-                updateUsb(
-                  "clock_frequency_mhz",
-                  event.target.value ? event.target.valueAsNumber : undefined,
-                )
-              }
-              disabled={disabled || !usb.pll_port?.trim()}
-            />
-          </label>
-        </div>
-      )}
+      <div className="mt-3 grid gap-3 sm:grid-cols-3">
+        <label className="text-xs text-muted-foreground">
+          PLL 串口
+          <Input
+            className="mt-1 bg-white"
+            placeholder="自动识别 CH340，可手动填写"
+            value={usb.pll_port ?? ""}
+            onChange={(event) =>
+              updateUsb("pll_port", event.target.value || undefined)
+            }
+            disabled={disabled}
+          />
+        </label>
+        <label className="text-xs text-muted-foreground">
+          目标频率（MHz）
+          <Input
+            className="mt-1 bg-white"
+            type="number"
+            min="1"
+            step="1"
+            placeholder="默认 128"
+            value={usb.clock_frequency_mhz ?? ""}
+            onChange={(event) =>
+              updateUsb(
+                "clock_frequency_mhz",
+                event.target.value ? event.target.valueAsNumber : undefined,
+              )
+            }
+            disabled={disabled}
+          />
+        </label>
+      </div>
       <p className="mt-3 text-[13px] leading-5 text-blue-800">
-        {configureClock
-          ? "留空串口时使用外部预先设置的时钟。请按已验证的板卡配置设置等待时间。"
-          : "请预先配置板卡时钟，并按已验证的板卡配置设置以下等待时间。"}
+        串口留空时自动识别板卡的 CH340。每个实板任务会配置时钟。
       </p>
       <p className="mb-2 mt-4 text-xs font-medium text-blue-900">
         时序（毫秒）
@@ -959,29 +953,37 @@ function FrameworkPage({
                 </button>
               ))}
             </div>
-            {runtime === "usb" && (
-              <UsbFields usb={usb} setUsb={setUsb} disabled={disabled} />
-            )}
-            <div className="mt-5 flex items-center justify-between gap-3 border-t border-border pt-4">
-              <Button disabled={disabled} onClick={() => void run()}>
-                {pending || active ? (
-                  <LoaderCircle className="animate-spin" />
-                ) : (
-                  <Cpu />
-                )}
-                编译验证
-              </Button>
-              <Button
-                variant="destructive"
-                disabled={
-                  !active || pending || !connected || !!task?.cancel_requested
-                }
-                onClick={() => void operate("/api/examples/cancel")}
-              >
-                <Square />
-                取消
-              </Button>
-            </div>
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                void run();
+              }}
+            >
+              {runtime === "usb" && (
+                <UsbFields usb={usb} setUsb={setUsb} disabled={disabled} />
+              )}
+              <div className="mt-5 flex items-center justify-between gap-3 border-t border-border pt-4">
+                <Button type="submit" disabled={disabled}>
+                  {pending || active ? (
+                    <LoaderCircle className="animate-spin" />
+                  ) : (
+                    <Cpu />
+                  )}
+                  编译验证
+                </Button>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  disabled={
+                    !active || pending || !connected || !!task?.cancel_requested
+                  }
+                  onClick={() => void operate("/api/examples/cancel")}
+                >
+                  <Square />
+                  取消
+                </Button>
+              </div>
+            </form>
           </CardContent>
         </Card>
         <Card className="flex flex-col">
@@ -1292,9 +1294,6 @@ function DvsPage({
                     usb_config: {
                       ...usb,
                       pll_port: usb.pll_port?.trim() || undefined,
-                      clock_frequency_mhz: usb.pll_port?.trim()
-                        ? usb.clock_frequency_mhz
-                        : undefined,
                     },
                     cim_layers: hybridMode ? selectedCimLayers : null,
                   });
@@ -1377,12 +1376,7 @@ function DvsPage({
                     </div>
                   )}
                 </div>
-                <UsbFields
-                  usb={usb}
-                  setUsb={setUsb}
-                  disabled={disabled}
-                  configureClock
-                />
+                <UsbFields usb={usb} setUsb={setUsb} disabled={disabled} />
                 <Button
                   type="submit"
                   disabled={

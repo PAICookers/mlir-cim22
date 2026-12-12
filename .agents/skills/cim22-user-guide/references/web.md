@@ -86,11 +86,10 @@ DVS 导入表单可以修改选择，或关闭指定层模式以自动映射整�
 都须生成 CIM transaction。板卡连接或计算失败会报错。
 
 导入前确认板卡已连接、驱动及访问权限就绪，并核对 VID/PID、端点和等待参数。
-在 DVS 的板卡配置中填写 **PLL 串口**和**目标频率**。目标频率填写正整数 MHz，
-留空时默认使用 128 MHz。测试卡片初始显示时钟未配置。预热首次访问板卡时会设置 PLL，
+DVS 和三个框架的实板验证会为各自任务设置 PLL。串口留空时自动选择唯一的 CH340（1A86:7523）；有多个候选或使用其他适配器时填写实际串口。目标频率填写正整数 MHz，
+留空时默认使用 128 MHz。DVS 测试卡片初始显示时钟未配置。预热首次访问板卡时会设置 PLL，
 收到匹配的串口回显后显示所用预设对应的频率。例如目标填 25 MHz 时显示
-24 MHz。该值来自 PLL 查表。若时钟已在外部设好，可留空串口；测试时页面显示
-当前频率未知。等待时间应与已验证的板卡时钟配置匹配。
+24 MHz。该值来自 PLL 查表。等待时间应与已验证的板卡时钟配置匹配。
 
 多个选定层共享同一板卡连接、物理权重状态及 PLL 控制器，适用于 Linux 和 Windows。
 API 可通过 `usb_config.pll_port` 和 `clock_frequency_mhz` 使用同一配置，
@@ -129,7 +128,8 @@ uv run cim22-dvs --model-dir ./model-package --usb-config ./usb.json --cim-layer
 
 `usb.json` 是 [UsbConfig 字段](python-api.md#usb-与-pll-配置) 对应的 JSON
 对象。`timing` 使用毫秒整数；串口时钟可使用 `pll_port`（Linux 设备路径或
-Windows COM 名称）和 `clock_frequency_mhz`。不指定串口则预先手动配置时钟。
+Windows COM 名称）和 `clock_frequency_mhz`。命令行沿用板卡已有时钟时可省略串口；
+需要命令行设置频率时，请在 JSON 中填写实际串口。自动识别串口适用于 Web 工作台。
 `--weights` 和 `--dataset` 可覆盖模型包中的默认权重和 `data/test` 目录。
 省略 `--cim-layers` 使用整模型模式。`--action compile` 仅编译与预热，
 `single` 运行一个样本，`full` 运行测试集。编译预热同样会访问板卡。
