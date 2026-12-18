@@ -719,8 +719,8 @@ function MnistPage({
         </CardHeader>
         <CardContent>
           <p className="text-sm leading-6 text-muted-foreground">
-            默认 standard 模型，训练 10 轮，目标测试集准确率不低于
-            97%。训练结束后会保存模型权重、配置、逐轮指标、最终摘要与完整日志。
+            默认 standard 模型，训练 10 轮。
+            训练结束后会保存模型权重、配置、逐轮指标、最终摘要与完整日志。
           </p>
         </CardContent>
       </Card>
