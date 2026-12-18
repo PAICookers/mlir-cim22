@@ -1,5 +1,6 @@
 """Compare an INT8 JAX Dense/ReLU model with NumPy, ONNX Runtime and CIM22."""
 
+import runpy
 import tempfile
 import time
 from pathlib import Path
@@ -36,7 +37,7 @@ def run(
     import onnxruntime as ort
 
     from cim22.compiler import BackendOptions
-    from cim22.jax import compile
+    from cim22.jax import CompiledModel, compile
 
     weights, bias, inputs = dense_data()
     jax_weights, jax_bias = jnp.asarray(weights), jnp.asarray(bias)
@@ -58,9 +59,23 @@ def run(
         options["usb_config"] = usb_config
     signature = (jax.ShapeDtypeStruct((4, 64), jnp.int8),)
     cases = []
+    # Resolve the sibling even under Python -P or runpy, without changing sys.path.
+    cache_type = runpy.run_path(
+        str(Path(__file__).with_name("artifact_cache.py"))
+    )["ArtifactCache"]
+    cache = cache_type(
+        __file__, "jax", runtime, output, run_ir, inputs[0], weights, bias
+    )
     started = time.perf_counter()
-    with compile(model, signature, options=options) as compiled:
-        compile_seconds = time.perf_counter() - started
+    session = cache.load(usb_config)
+    with (
+        CompiledModel(session, jax.tree_util.tree_structure(0))
+        if session is not None
+        else compile(model, signature, options=options)
+    ) as compiled:
+        compile_seconds = (
+            0.0 if session is not None else time.perf_counter() - started
+        )
         (source,) = run_ir.glob("*/model.onnx")
         ort_session = ort.InferenceSession(
             str(source), providers=["CPUExecutionProvider"]
@@ -103,6 +118,7 @@ def run(
             cases.append(row)
 
     result = {
+        "compilation_cache": cache.status,
         "framework": "jax",
         "runtime": runtime,
         "compile_seconds": compile_seconds,
@@ -114,7 +130,9 @@ def run(
         "packet_ir": str(packet.resolve()),
         "dispatch_ops": dispatch_ops,
     }
-    return finish(result, output, result_json)
+    finish(result, output, result_json)
+    cache.publish()
+    return result
 
 
 def main(

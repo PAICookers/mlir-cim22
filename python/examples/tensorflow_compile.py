@@ -1,6 +1,7 @@
 """Compare an INT8 TensorFlow Dense/ReLU model with NumPy and CIM22."""
 
 import os
+import runpy
 import time
 from pathlib import Path
 from typing import Any
@@ -31,7 +32,7 @@ def run(
     os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
     import tensorflow as tf
 
-    from cim22.tensorflow import compile
+    from cim22.tensorflow import CompiledModel, compile
 
     tf.get_logger().setLevel("ERROR")
     weights, bias, inputs = dense_data()
@@ -52,9 +53,30 @@ def run(
     if usb_config is not None:
         options["usb_config"] = usb_config
     cases = []
+    # Resolve the sibling even under Python -P or runpy, without changing sys.path.
+    cache_type = runpy.run_path(
+        str(Path(__file__).with_name("artifact_cache.py"))
+    )["ArtifactCache"]
+    cache = cache_type(
+        __file__,
+        "tensorflow",
+        runtime,
+        output,
+        output / "ir",
+        inputs[0],
+        weights,
+        bias,
+    )
     started = time.perf_counter()
-    with compile(model, options=options) as compiled:
-        compile_seconds = time.perf_counter() - started
+    session = cache.load(usb_config)
+    with (
+        CompiledModel(session, tf.TensorSpec([4, 16], tf.int32))
+        if session is not None
+        else compile(model, options=options)
+    ) as compiled:
+        compile_seconds = (
+            0.0 if session is not None else time.perf_counter() - started
+        )
         for index, value in enumerate(inputs, start=1):
             x = tf.constant(value)
             reference = model(x).numpy()
@@ -73,6 +95,7 @@ def run(
             )
 
     result = {
+        "compilation_cache": cache.status,
         "framework": "tensorflow",
         "runtime": runtime,
         "compile_seconds": compile_seconds,
@@ -81,7 +104,9 @@ def run(
         "artifact_dir": str(output.resolve()),
         "ir_dir": str((output / "ir").resolve()),
     }
-    return finish(result, output, result_json)
+    finish(result, output, result_json)
+    cache.publish()
+    return result
 
 
 def main(

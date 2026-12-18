@@ -1,6 +1,8 @@
 """Compile a PyTorch Conv2d and ReLU to CIM22 and compare with eager PyTorch."""
 
+import runpy
 import time
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -64,39 +66,72 @@ def run(
     }
     if usb_config is not None:
         options["usb_config"] = usb_config
+    # Resolve the sibling even under Python -P or runpy, without changing sys.path.
+    cache_type = runpy.run_path(
+        str(Path(__file__).with_name("artifact_cache.py"))
+    )["ArtifactCache"]
+    cache = cache_type(
+        __file__,
+        "pytorch",
+        runtime,
+        output,
+        output / "ir",
+        inputs[0].astype(np.float32),
+        weights,
+        bias,
+    )
     started = time.perf_counter()
-    compiled = torch.compile(
-        model, backend="cim22", fullgraph=True, dynamic=False, options=options
+    session = cache.load(usb_config)
+    compiled = (
+        None
+        if session is not None
+        else torch.compile(
+            model,
+            backend="cim22",
+            fullgraph=True,
+            dynamic=False,
+            options=options,
+        )
     )
     rows = []
-    with torch.inference_mode():
+    with session or nullcontext(), torch.inference_mode():
         for index, array in enumerate(inputs, start=1):
             value = torch.from_numpy(array).float()
             reference = model(value)
-            actual = compiled(value)
-            report = compilation_report(output)
+            if session is not None:
+                (actual,) = session(value.numpy())
+                count = session.dispatch_count
+            else:
+                actual = compiled(value).numpy()
+                report = compilation_report(output)
+                count = report.dispatch_count if report else 0
             rows.append(
                 group_result(
                     index,
                     reference.numpy(),
-                    actual.numpy(),
-                    report.dispatch_count if report else 0,
+                    actual,
+                    count,
                     expected_dtype=np.float32,
                 )
             )
     result = {
+        "compilation_cache": cache.status,
         "framework": "pytorch",
         "runtime": runtime,
         "model": MODEL,
         "compute_dtype": "bfloat16",
         "output_kind": "relu_activation",
-        "compile_seconds": time.perf_counter() - started,
+        "compile_seconds": 0.0
+        if session is not None
+        else time.perf_counter() - started,
         "dispatch_count": rows[-1]["dispatch_count"],
         "cases": rows,
         "artifact_dir": str(output.resolve()),
         "ir_dir": str((output / "ir").resolve()),
     }
-    return finish(result, output, result_json)
+    finish(result, output, result_json)
+    cache.publish()
+    return result
 
 
 def main(
